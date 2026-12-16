@@ -580,3 +580,11 @@ FodyWeavers.xsd
 # Additional files built by Visual Studio
 
 # End of https://www.toptal.com/developers/gitignore/api/rider,unrealengine,visualstudio,visualstudiocode
+### Unreal project in a subfolder ###
+# The template patterns above only match at the repository root
+**/Binaries/
+**/Intermediate/
+**/Saved/
+**/DerivedDataCache/
+**/.idea/
+*.slnx
