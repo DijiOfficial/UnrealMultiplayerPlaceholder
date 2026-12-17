@@ -43,7 +43,13 @@ void UFighterSpringArmComponent::UpdateTrailOffset(const float deltaTime)
 		return;
 
 	const FVector velocity = ownerPawn->GetVelocity() * FVector(1.0f, 1.0f, 0.0f);
-	const FVector targetTrailOffset = -velocity.GetSafeNormal() * GetTargetTrailDistance(velocity.Size());
+	const FVector fullTrailOffset = -velocity.GetSafeNormal() * GetTargetTrailDistance(velocity.Size());
+
+	const FRotationMatrix cameraYawMatrix(FRotator(0.0f, GetTargetRotation().Yaw, 0.0f));
+	const FVector cameraForward = cameraYawMatrix.GetUnitAxis(EAxis::X);
+	const FVector cameraRight = cameraYawMatrix.GetUnitAxis(EAxis::Y);
+	const FVector targetTrailOffset = cameraRight * FVector::DotProduct(fullTrailOffset, cameraRight)
+		+ cameraForward * FVector::DotProduct(fullTrailOffset, cameraForward) * TrailDepthScale;
 
 	FMath::CriticallyDampedSmoothing(TrailOffset, TrailOffsetRate, targetTrailOffset, FVector::ZeroVector, deltaTime, TrailSmoothingTime);
 	TargetOffset = BaseTargetOffset + TrailOffset;

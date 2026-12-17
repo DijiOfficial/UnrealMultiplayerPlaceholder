@@ -37,6 +37,9 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Fighter Camera|Trail", meta=(ClampMin="0.0", Units="cm"))
 	float TrailDistanceRunning = 150.0f;
 
+	UPROPERTY(EditDefaultsOnly, Category="Fighter Camera|Trail", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float TrailDepthScale = 0.35f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Fighter Camera|Trail", meta=(ClampMin="0.0", Units="s"))
 	float TrailSmoothingTime = 0.3f;
 

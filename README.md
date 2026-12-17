@@ -24,6 +24,7 @@ Third-person, melee-focused free-for-all arena fighter for 2-6 online players.
 - 2026-12-17: Added an Elden Ring style camera: camera trails behind the player more when running (smoothed), auto-rotation behind the moving player, pitch settling to a default height.
 - 2026-12-17: Added a lock-on marker on the locked target.
 - 2026-12-17: Removed the Unreal template code and content; kept assets moved to `Content/Beatdown/Art`.
+- 2026-12-17: Camera trails less toward and away from the camera than sideways, so the player stays on screen.
 
 ## Design decisions
 
