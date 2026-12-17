@@ -16,25 +16,18 @@ public class Beatdown : ModuleRules
 			"InputCore",
 			"EnhancedInput",
 			"AIModule",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
 			"UMG",
 			"Slate",
 			"GameplayAbilities",
 			"GameplayTags",
-			"GameplayTasks"
+			"GameplayTasks",
+			"Niagara"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 
 		PublicIncludePaths.AddRange(new string[] {
-			"Beatdown",
-			"Beatdown/Variant_Combat",
-			"Beatdown/Variant_Combat/AI",
-			"Beatdown/Variant_Combat/Animation",
-			"Beatdown/Variant_Combat/Gameplay",
-			"Beatdown/Variant_Combat/Interfaces",
-			"Beatdown/Variant_Combat/UI"
+			"Beatdown"
 		});
 
 		// Uncomment if you are using Slate UI

@@ -588,3 +588,6 @@ FodyWeavers.xsd
 **/DerivedDataCache/
 **/.idea/
 *.slnx
+
+### Local notes ###
+TODO.md
