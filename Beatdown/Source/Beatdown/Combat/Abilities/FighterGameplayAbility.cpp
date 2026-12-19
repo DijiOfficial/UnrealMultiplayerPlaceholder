@@ -2,6 +2,7 @@
 
 #include "Characters/Player/FighterCharacter.h"
 #include "Characters/Player/FighterMovementComponent.h"
+#include "Combat/FighterCombatComponent.h"
 
 UFighterGameplayAbility::UFighterGameplayAbility()
 {
@@ -21,4 +22,13 @@ UFighterMovementComponent* UFighterGameplayAbility::GetFighterMovement() const
 		return nullptr;
 
 	return fighterCharacter->GetFighterMovement();
+}
+
+UFighterCombatComponent* UFighterGameplayAbility::GetFighterCombat() const
+{
+	const AFighterCharacter* fighterCharacter = GetFighterCharacter();
+	if (fighterCharacter == nullptr)
+		return nullptr;
+
+	return fighterCharacter->GetCombatComponent();
 }

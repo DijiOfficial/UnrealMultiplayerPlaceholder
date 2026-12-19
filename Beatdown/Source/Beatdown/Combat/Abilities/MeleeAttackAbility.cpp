@@ -1,35 +1,48 @@
 #include "MeleeAttackAbility.h"
 
 #include "AbilitySystemComponent.h"
-#include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
-#include "Abilities/Tasks/AbilityTask_ApplyRootMotionMoveToActorForce.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimMontage.h"
-#include "GameFramework/RootMotionSource.h"
+#include "MotionWarpingComponent.h"
 #include "Characters/Player/FighterCharacter.h"
 #include "Characters/Player/FighterMovementComponent.h"
 #include "Combat/Abilities/AbilityTask_MeleeHitSweep.h"
+#include "Combat/Animation/AnimNotifyState_MeleeComboCancelWindow.h"
 #include "Combat/Animation/AnimNotifyState_MeleeHitWindow.h"
-#include "Combat/Animation/AnimNotifyState_MeleeLungeWindow.h"
 #include "Combat/Animation/AnimNotifyState_MeleeTrackingWindow.h"
+#include "Combat/Attacks/MeleeAttackData.h"
+#include "Combat/Attacks/MovesetData.h"
 #include "Combat/CombatFunctionLibrary.h"
+#include "Combat/FighterCombatComponent.h"
 #include "Combat/LockOn/LockOnComponent.h"
 #include "Combat/LockOn/LockOnTargetComponent.h"
 #include "Core/GameTags.h"
 #include "Resources/ResourceComponent.h"
 
+namespace
+{
+	const FName FacingWarpTargetName(TEXT("AttackFacing"));
+	const FName TargetWarpTargetName(TEXT("AttackTarget"));
+}
+
 UMeleeAttackAbility::UMeleeAttackAbility()
 {
+	bRetriggerInstancedAbility = true;
 	ActivationOwnedTags.AddTag(GameTags::State_Attacking);
-	ActivationBlockedTags.AddTag(GameTags::State_Attacking);
+
+	FAbilityTriggerData attackTrigger;
+	attackTrigger.TriggerTag = GameTags::Event_Attack;
+	attackTrigger.TriggerSource = EGameplayAbilityTriggerSource::GameplayEvent;
+	AbilityTriggers.Add(attackTrigger);
 }
 
 void UMeleeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle handle, const FGameplayAbilityActorInfo* actorInfo, const FGameplayAbilityActivationInfo activationInfo, const FGameplayEventData* triggerEventData)
 {
 	AFighterCharacter* fighterCharacter = GetFighterCharacter();
 	UFighterMovementComponent* fighterMovement = GetFighterMovement();
-	if (AttackMontage == nullptr || fighterCharacter == nullptr || fighterMovement == nullptr || CommitAbility(handle, actorInfo, activationInfo) == false)
+	Attack = triggerEventData != nullptr ? Cast<const UMeleeAttackData>(triggerEventData->OptionalObject.Get()) : nullptr;
+	if (Attack == nullptr || Attack->GetMontage() == nullptr || fighterCharacter == nullptr || fighterMovement == nullptr || IsAttackInMoveset() == false || CommitAbility(handle, actorInfo, activationInfo) == false)
 	{
 		EndAbility(handle, actorInfo, activationInfo, true, true);
 		return;
@@ -38,8 +51,16 @@ void UMeleeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle handl
 	AttackTarget = fighterCharacter->GetLockOnComponent()->GetLockedTarget();
 	ConfirmedHitActors.Reset();
 
+	UFighterCombatComponent* fighterCombat = GetFighterCombat();
+	if (fighterCombat != nullptr && IsLocallyControlled())
+	{
+		fighterCombat->NotifyAttackStarted(Attack);
+		bHasNotifiedAttackStarted = true;
+	}
+
 	fighterMovement->SetMovementInputLocked(true);
 
+	SetWarpTargets();
 	PlayAttackMontage();
 	ReadMontageWindows();
 	ScheduleWindows();
@@ -50,6 +71,7 @@ void UMeleeAttackAbility::EndAbility(const FGameplayAbilitySpecHandle handle, co
 {
 	StopListeningForClientHits();
 	StopHitWindow();
+	ClearWarpTargets();
 
 	UFighterMovementComponent* fighterMovement = GetFighterMovement();
 	if (fighterMovement != nullptr)
@@ -59,9 +81,21 @@ void UMeleeAttackAbility::EndAbility(const FGameplayAbilitySpecHandle handle, co
 	}
 
 	AttackTarget = nullptr;
+	Attack = nullptr;
 	ConfirmedHitActors.Reset();
 
 	Super::EndAbility(handle, actorInfo, activationInfo, replicateEndAbility, wasCancelled);
+
+	if (bHasNotifiedAttackStarted == false)
+		return;
+
+	bHasNotifiedAttackStarted = false;
+
+	UFighterCombatComponent* fighterCombat = GetFighterCombat();
+	if (fighterCombat != nullptr)
+	{
+		fighterCombat->NotifyAttackEnded(wasCancelled);
+	}
 }
 
 void UMeleeAttackAbility::HandleMontageEnded()
@@ -69,50 +103,13 @@ void UMeleeAttackAbility::HandleMontageEnded()
 	EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
 }
 
-void UMeleeAttackAbility::StartLunge()
-{
-	const AFighterCharacter* fighterCharacter = GetFighterCharacter();
-	if (fighterCharacter == nullptr || LungeDuration <= 0.0f)
-		return;
-
-	const FVector characterLocation = fighterCharacter->GetActorLocation();
-	FVector lungeDirection = fighterCharacter->GetActorForwardVector();
-	float lungeDistance = UnlockedLungeDistance;
-
-	if (IsValid(AttackTarget))
-	{
-		const FVector toTarget = (AttackTarget->GetComponentLocation() - characterLocation) * FVector(1.0f, 1.0f, 0.0f);
-		const float distanceToStop = toTarget.Size() - LungeStopDistance;
-		if (distanceToStop <= 0.0f)
-			return;
-
-		if (distanceToStop <= LungeMaxDistance)
-		{
-			UAbilityTask_ApplyRootMotionMoveToActorForce* moveToTask = UAbilityTask_ApplyRootMotionMoveToActorForce::ApplyRootMotionMoveToActorForce(
-				this, NAME_None, AttackTarget->GetOwner(), FVector(LungeStopDistance, 0.0f, 0.0f), ERootMotionMoveToActorTargetOffsetType::AlignFromTargetToSource,
-				LungeDuration, nullptr, nullptr, false, MOVE_Walking, true, nullptr, nullptr,
-				ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector, 0.0f, false);
-			moveToTask->ReadyForActivation();
-			return;
-		}
-
-		lungeDirection = toTarget.GetSafeNormal();
-		lungeDistance = LungeMaxDistance;
-	}
-
-	UAbilityTask_ApplyRootMotionConstantForce* constantForceTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-		this, NAME_None, lungeDirection, lungeDistance / LungeDuration, LungeDuration, false, nullptr,
-		ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector, 0.0f, true);
-	constantForceTask->ReadyForActivation();
-}
-
 void UMeleeAttackAbility::StartTracking()
 {
 	UFighterMovementComponent* fighterMovement = GetFighterMovement();
-	if (fighterMovement == nullptr)
+	if (fighterMovement == nullptr || Attack == nullptr)
 		return;
 
-	fighterMovement->StartTracking(AttackTarget, TrackingTurnRate);
+	fighterMovement->StartTracking(AttackTarget, Attack->GetTrackingTurnRate());
 }
 
 void UMeleeAttackAbility::StopTracking()
@@ -143,30 +140,103 @@ void UMeleeAttackAbility::StopHitWindow()
 	HitSweepTask = nullptr;
 }
 
+void UMeleeAttackAbility::OpenComboCancelWindow()
+{
+	UFighterCombatComponent* fighterCombat = GetFighterCombat();
+	if (fighterCombat == nullptr)
+		return;
+
+	fighterCombat->NotifyComboCancelWindowOpened();
+}
+
+void UMeleeAttackAbility::CloseComboCancelWindow()
+{
+	UFighterCombatComponent* fighterCombat = GetFighterCombat();
+	if (fighterCombat == nullptr)
+		return;
+
+	fighterCombat->NotifyComboCancelWindowClosed();
+}
+
+void UMeleeAttackAbility::SetWarpTargets() const
+{
+	const AFighterCharacter* fighterCharacter = GetFighterCharacter();
+	const UFighterMovementComponent* fighterMovement = GetFighterMovement();
+	if (fighterCharacter == nullptr || fighterMovement == nullptr || Attack == nullptr)
+		return;
+
+	UMotionWarpingComponent* motionWarping = fighterCharacter->GetMotionWarpingComponent();
+	if (motionWarping == nullptr)
+		return;
+
+	motionWarping->RemoveWarpTarget(TargetWarpTargetName);
+
+	const FVector characterLocation = fighterCharacter->GetActorLocation();
+	FVector facingDirection = fighterCharacter->GetActorForwardVector().GetSafeNormal2D();
+	const FVector inputDirection = fighterMovement->GetCurrentAcceleration().GetSafeNormal2D();
+	if (inputDirection.IsNearlyZero() == false)
+	{
+		facingDirection = inputDirection;
+	}
+
+	if (IsValid(AttackTarget))
+	{
+		const FVector toTarget = (AttackTarget->GetComponentLocation() - characterLocation) * FVector(1.0f, 1.0f, 0.0f);
+		const float targetDistance = toTarget.Size();
+		if (FMath::IsNearlyZero(targetDistance) == false)
+		{
+			facingDirection = toTarget / targetDistance;
+
+			if (targetDistance <= Attack->GetWarpMaxDistance())
+			{
+				const float travelDistance = FMath::Max(targetDistance - Attack->GetWarpStopDistance(), 0.0f);
+				motionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(TargetWarpTargetName, characterLocation + facingDirection * travelDistance, facingDirection.Rotation());
+			}
+		}
+	}
+
+	motionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(FacingWarpTargetName, characterLocation, facingDirection.Rotation());
+}
+
+void UMeleeAttackAbility::ClearWarpTargets() const
+{
+	const AFighterCharacter* fighterCharacter = GetFighterCharacter();
+	if (fighterCharacter == nullptr)
+		return;
+
+	UMotionWarpingComponent* motionWarping = fighterCharacter->GetMotionWarpingComponent();
+	if (motionWarping == nullptr)
+		return;
+
+	motionWarping->RemoveWarpTarget(FacingWarpTargetName);
+	motionWarping->RemoveWarpTarget(TargetWarpTargetName);
+}
+
 void UMeleeAttackAbility::ReadMontageWindows()
 {
-	LungeStartTime = -1.0f;
 	TrackingStartTime = -1.0f;
 	HitWindowStartTime = -1.0f;
+	ComboCancelWindowStartTime = -1.0f;
 
-	const float rateScale = FMath::IsNearlyZero(AttackMontage->RateScale) ? 1.0f : AttackMontage->RateScale;
+	const UAnimMontage* attackMontage = Attack->GetMontage();
+	const float rateScale = FMath::IsNearlyZero(attackMontage->RateScale) ? 1.0f : attackMontage->RateScale;
 
-	for (const FAnimNotifyEvent& notifyEvent : AttackMontage->Notifies)
+	for (const FAnimNotifyEvent& notifyEvent : attackMontage->Notifies)
 	{
 		const float startTime = notifyEvent.GetTriggerTime() / rateScale;
 		const float duration = notifyEvent.GetDuration() / rateScale;
-
-		if (Cast<UAnimNotifyState_MeleeLungeWindow>(notifyEvent.NotifyStateClass) != nullptr)
-		{
-			LungeStartTime = startTime;
-			LungeDuration = duration;
-			continue;
-		}
 
 		if (Cast<UAnimNotifyState_MeleeTrackingWindow>(notifyEvent.NotifyStateClass) != nullptr)
 		{
 			TrackingStartTime = startTime;
 			TrackingDuration = duration;
+			continue;
+		}
+
+		if (Cast<UAnimNotifyState_MeleeComboCancelWindow>(notifyEvent.NotifyStateClass) != nullptr)
+		{
+			ComboCancelWindowStartTime = startTime;
+			ComboCancelWindowDuration = duration;
 			continue;
 		}
 
@@ -183,11 +253,6 @@ void UMeleeAttackAbility::ReadMontageWindows()
 
 void UMeleeAttackAbility::ScheduleWindows()
 {
-	if (LungeStartTime >= 0.0f)
-	{
-		ScheduleCall(LungeStartTime, GET_FUNCTION_NAME_CHECKED(UMeleeAttackAbility, StartLunge));
-	}
-
 	if (TrackingStartTime >= 0.0f)
 	{
 		ScheduleCall(TrackingStartTime, GET_FUNCTION_NAME_CHECKED(UMeleeAttackAbility, StartTracking));
@@ -198,6 +263,12 @@ void UMeleeAttackAbility::ScheduleWindows()
 	{
 		ScheduleCall(HitWindowStartTime, GET_FUNCTION_NAME_CHECKED(UMeleeAttackAbility, StartHitWindow));
 		ScheduleCall(HitWindowStartTime + HitWindowDuration, GET_FUNCTION_NAME_CHECKED(UMeleeAttackAbility, StopHitWindow));
+	}
+
+	if (ComboCancelWindowStartTime >= 0.0f && Attack->GetNextAttack() != nullptr && bHasNotifiedAttackStarted)
+	{
+		ScheduleCall(ComboCancelWindowStartTime, GET_FUNCTION_NAME_CHECKED(UMeleeAttackAbility, OpenComboCancelWindow));
+		ScheduleCall(ComboCancelWindowStartTime + ComboCancelWindowDuration, GET_FUNCTION_NAME_CHECKED(UMeleeAttackAbility, CloseComboCancelWindow));
 	}
 }
 
@@ -213,7 +284,7 @@ void UMeleeAttackAbility::ScheduleCall(const float delay, const FName functionNa
 
 void UMeleeAttackAbility::PlayAttackMontage()
 {
-	UAbilityTask_PlayMontageAndWait* montageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, AttackMontage);
+	UAbilityTask_PlayMontageAndWait* montageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Attack->GetMontage());
 	montageTask->OnCompleted.AddDynamic(this, &UMeleeAttackAbility::HandleMontageEnded);
 	montageTask->OnBlendOut.AddDynamic(this, &UMeleeAttackAbility::HandleMontageEnded);
 	montageTask->OnInterrupted.AddDynamic(this, &UMeleeAttackAbility::HandleMontageEnded);
@@ -305,11 +376,11 @@ void UMeleeAttackAbility::ConfirmHit(const FHitResult& hitResult)
 	if (fighterCharacter == nullptr || CanDamage(hitActor) == false || ConfirmedHitActors.Contains(hitActor))
 		return;
 
-	if (FVector::Dist(fighterCharacter->GetActorLocation(), hitActor->GetActorLocation()) > MaxHitDistance)
+	if (Attack == nullptr || FVector::Dist(fighterCharacter->GetActorLocation(), hitActor->GetActorLocation()) > Attack->GetMaxHitDistance())
 		return;
 
 	ConfirmedHitActors.Add(hitActor);
-	UCombatFunctionLibrary::DealDamage(hitActor, Damage, fighterCharacter);
+	UCombatFunctionLibrary::DealDamage(hitActor, Attack->GetDamage(), fighterCharacter);
 	fighterCharacter->MulticastMeleeHitFeedback(hitActor, hitResult.ImpactPoint);
 }
 
@@ -320,3 +391,13 @@ bool UMeleeAttackAbility::CanDamage(const AActor* actor) const
 
 	return UResourceComponent::FindResource(actor, GameTags::Resource_Health) != nullptr;
 }
+
+bool UMeleeAttackAbility::IsAttackInMoveset() const
+{
+	const UFighterCombatComponent* fighterCombat = GetFighterCombat();
+	if (fighterCombat == nullptr || fighterCombat->GetMoveset() == nullptr)
+		return false;
+
+	return fighterCombat->GetMoveset()->ContainsAttack(Attack);
+}
+

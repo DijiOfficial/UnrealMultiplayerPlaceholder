@@ -5,8 +5,8 @@
 #include "MeleeAttackAbility.generated.h"
 
 class UAbilityTask_MeleeHitSweep;
-class UAnimMontage;
 class ULockOnTargetComponent;
+class UMeleeAttackData;
 
 UCLASS(Abstract)
 class UMeleeAttackAbility : public UFighterGameplayAbility
@@ -24,9 +24,6 @@ private:
 	void HandleMontageEnded();
 
 	UFUNCTION()
-	void StartLunge();
-
-	UFUNCTION()
 	void StartTracking();
 
 	UFUNCTION()
@@ -38,6 +35,14 @@ private:
 	UFUNCTION()
 	void StopHitWindow();
 
+	UFUNCTION()
+	void OpenComboCancelWindow();
+
+	UFUNCTION()
+	void CloseComboCancelWindow();
+
+	void SetWarpTargets() const;
+	void ClearWarpTargets() const;
 	void ReadMontageWindows();
 	void ScheduleWindows();
 	void ScheduleCall(const float delay, const FName functionName);
@@ -50,27 +55,10 @@ private:
 	void HandleClientHitData(const FGameplayAbilityTargetDataHandle& dataHandle, FGameplayTag applicationTag);
 	void ConfirmHit(const FHitResult& hitResult);
 	bool CanDamage(const AActor* actor) const;
+	bool IsAttackInMoveset() const;
 
-	UPROPERTY(EditDefaultsOnly, Category="Melee")
-	TObjectPtr<UAnimMontage> AttackMontage = nullptr;
-
-	UPROPERTY(EditDefaultsOnly, Category="Melee", meta=(ClampMin="0.0"))
-	float Damage = 10.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Melee|Lunge", meta=(ClampMin="0.0", Units="cm"))
-	float LungeMaxDistance = 400.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Melee|Lunge", meta=(ClampMin="0.0", Units="cm"))
-	float LungeStopDistance = 100.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Melee|Lunge", meta=(ClampMin="0.0", Units="cm"))
-	float UnlockedLungeDistance = 150.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Melee|Tracking", meta=(ClampMin="0.0", Units="deg"))
-	float TrackingTurnRate = 360.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category="Melee|Server Check", meta=(ClampMin="0.0", Units="cm"))
-	float MaxHitDistance = 350.0f;
+	UPROPERTY(Transient)
+	TObjectPtr<const UMeleeAttackData> Attack = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ULockOnTargetComponent> AttackTarget = nullptr;
@@ -81,12 +69,13 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> ConfirmedHitActors;
 
-	float LungeStartTime = -1.0f;
-	float LungeDuration = 0.0f;
 	float TrackingStartTime = -1.0f;
 	float TrackingDuration = 0.0f;
 	float HitWindowStartTime = -1.0f;
 	float HitWindowDuration = 0.0f;
+	float ComboCancelWindowStartTime = -1.0f;
+	float ComboCancelWindowDuration = 0.0f;
+	bool bHasNotifiedAttackStarted = false;
 	FName HitSocketName = NAME_None;
 	float HitRadius = 0.0f;
 	FDelegateHandle ClientHitDataHandle;

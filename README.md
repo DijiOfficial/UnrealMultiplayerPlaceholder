@@ -25,6 +25,9 @@ Third-person, melee-focused free-for-all arena fighter for 2-6 online players.
 - 2026-12-17: Added a lock-on marker on the locked target.
 - 2026-12-17: Removed the Unreal template code and content; kept assets moved to `Content/Beatdown/Art`.
 - 2026-12-17: Camera trails less toward and away from the camera than sideways, so the player stays on screen.
+- 2026-12-17: Data-driven melee: attack and moveset data assets, one generic melee ability, light combo chains with combo cancel windows, and a 0.3 s input buffer (Project Settings > Game > Combat).
+- 2026-12-17: Attack movement comes from lunge windows (several per montage, each with distance, speed curve and lock-on snap) instead of animation root motion, so attacks also turn toward the stick when not locked on.
+- 2026-12-19: Attack movement comes from animation root motion with Motion Warping (faces the stick or the locked target, closes the gap to the locked target); lunge windows removed.
 
 ## Design decisions
 
@@ -45,3 +48,6 @@ The attacker's own machine decides what a melee swing hits and tells the server.
 I am aware a modified client could report hits it did not make, within what the check allows. I accept this on purpose:
 - Hits feel right for the attacker: what connects on your screen counts, even with lag.
 - Cheating is not a big concern for this game, the same reasoning as for Stamina and Power.
+
+### Combo timing is decided by the attacking client
+The attacking client decides when the next combo attack starts (combo cancel windows, input buffer, combo continue time) and sends the chosen attack to the server with the ability activation. The server only checks that the attack belongs to the fighter's moveset; it does not check the timing, because its timing lags behind the client and would reject valid chains. Cutting a combo short by a few frames gives no real advantage.

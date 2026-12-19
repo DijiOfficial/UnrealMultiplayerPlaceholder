@@ -5,9 +5,11 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "MotionWarpingComponent.h"
 #include "Characters/Player/FighterMovementComponent.h"
 #include "Characters/Player/FighterSpringArmComponent.h"
 #include "Combat/Abilities/FighterGameplayAbility.h"
+#include "Combat/FighterCombatComponent.h"
 #include "Combat/LockOn/LockOnComponent.h"
 #include "Combat/LockOn/LockOnMarkerComponent.h"
 #include "Combat/LockOn/LockOnTargetComponent.h"
@@ -52,6 +54,10 @@ AFighterCharacter::AFighterCharacter(const FObjectInitializer& objectInitializer
 	LockOnTargetComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
 
 	LockOnMarkerComponent = CreateDefaultSubobject<ULockOnMarkerComponent>(TEXT("LockOnMarkerComponent"));
+
+	CombatComponent = CreateDefaultSubobject<UFighterCombatComponent>(TEXT("CombatComponent"));
+
+	MotionWarpingComponent = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarpingComponent"));
 }
 
 UAbilitySystemComponent* AFighterCharacter::GetAbilitySystemComponent() const
@@ -161,6 +167,7 @@ void AFighterCharacter::InitializeAbilitySystem()
 	abilitySystemComponent->InitAbilityActorInfo(fighterPlayerState, this);
 }
 
+// ReSharper disable once CppMemberFunctionMayBeConst // UE events require non-const functions
 void AFighterCharacter::HandleLockOnTargetChanged(ULockOnTargetComponent* newTarget)
 {
 	UFighterMovementComponent* fighterMovement = GetFighterMovement();

@@ -5,6 +5,7 @@
 #include "FighterGameplayAbility.generated.h"
 
 class AFighterCharacter;
+class UFighterCombatComponent;
 class UFighterMovementComponent;
 
 UCLASS(Abstract)
@@ -18,4 +19,5 @@ public:
 protected:
 	AFighterCharacter* GetFighterCharacter() const;
 	UFighterMovementComponent* GetFighterMovement() const;
+	UFighterCombatComponent* GetFighterCombat() const;
 };

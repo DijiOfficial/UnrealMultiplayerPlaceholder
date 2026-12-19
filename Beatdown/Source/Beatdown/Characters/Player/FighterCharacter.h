@@ -11,12 +11,14 @@
 
 class UAbilitySystemComponent;
 class UCameraComponent;
+class UFighterCombatComponent;
 class UFighterGameplayAbility;
 class UFighterMovementComponent;
 class UFighterSpringArmComponent;
 class ULockOnComponent;
 class ULockOnMarkerComponent;
 class ULockOnTargetComponent;
+class UMotionWarpingComponent;
 class UResourceComponent;
 
 UCLASS(Abstract)
@@ -56,6 +58,8 @@ public:
 	void MulticastMeleeHitFeedback(AActor* hitActor, const FVector_NetQuantize& hitLocation);
 
 	ULockOnComponent* GetLockOnComponent() const { return LockOnComponent; }
+	UFighterCombatComponent* GetCombatComponent() const { return CombatComponent; }
+	UMotionWarpingComponent* GetMotionWarpingComponent() const { return MotionWarpingComponent; }
 	UFighterSpringArmComponent* GetCameraBoom() const { return CameraBoom; }
 	UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 
@@ -98,4 +102,10 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<ULockOnMarkerComponent> LockOnMarkerComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UFighterCombatComponent> CombatComponent = nullptr;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UMotionWarpingComponent> MotionWarpingComponent = nullptr;
 };

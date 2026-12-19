@@ -75,6 +75,7 @@ public:
 UFighterMovementComponent::UFighterMovementComponent()
 {
 	MaxWalkSpeed = 300.0f;
+	bAllowPhysicsRotationDuringAnimRootMotion = true;
 }
 
 float UFighterMovementComponent::GetMaxSpeed() const
